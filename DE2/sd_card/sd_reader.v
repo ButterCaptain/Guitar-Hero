@@ -8,11 +8,7 @@
 //--------------------------------------------------------------------------------------------------------
 
 module sd_reader # (
-    parameter [2:0] CLK_DIV = 3'd2,     // when clk =   0~ 25MHz , set CLK_DIV = 3'd1,
-                                        // when clk =  25~ 50MHz , set CLK_DIV = 3'd2,
-                                        // when clk =  50~100MHz , set CLK_DIV = 3'd3,
-                                        // when clk = 100~200MHz , set CLK_DIV = 3'd4,
-                                        // ......
+    parameter [2:0] CLK_DIV = 3'd2, 
     parameter       SIMULATE = 0
 ) (
     // rstn active-low, 1:working, 0:reset
@@ -22,25 +18,25 @@ module sd_reader # (
     // SDcard signals (connect to SDcard), this design do not use sddat1~sddat3.
     output wire         sdclk,
     inout               sdcmd,
-    input  wire         sddat0,            // FPGA only read SDDAT signal but never drive it
+    input  wire         sddat0, // FPGA only read SDDAT signal but never drive it
     // show card status
-    output wire [ 3:0]  card_stat,         // show the sdcard initialize status
-    output reg  [ 1:0]  card_type,         // 0=UNKNOWN    , 1=SDv1    , 2=SDv2  , 3=SDHCv2
+    output wire [ 3:0]  card_stat, // show the sdcard initialize status
+    output reg  [ 1:0]  card_type, // 0=UNKNOWN    , 1=SDv1    , 2=SDv2  , 3=SDHCv2
     // user read sector command interface (sync with clk)
     input  wire         rstart, 
     input  wire [31:0]  rsector,
     output wire         rbusy,
     output wire         rdone,
     // sector data output interface (sync with clk)
-    output reg          outen,             // when outen=1, a byte of sector content is read out from outbyte
-    output reg  [ 8:0]  outaddr,           // outaddr from 0 to 511, because the sector size is 512
-    output reg  [ 7:0]  outbyte            // a byte of sector content
+    output reg          outen, // when outen=1, a byte of sector content is read out from outbyte
+    output reg  [ 8:0]  outaddr, // outaddr from 0 to 511, because the sector size is 512
+    output reg  [ 7:0]  outbyte // a byte of sector content
 );
 
 
 initial {outen, outaddr, outbyte} = 0;
 
-localparam [1:0] UNKNOWN = 2'd0,      // SD card type
+localparam [1:0] UNKNOWN = 2'd0, // SD card type
                  SDv1    = 2'd1,
                  SDv2    = 2'd2,
                  SDHCv2  = 2'd3;
