@@ -1,7 +1,5 @@
 import highway_pkg::*;
 
-// The only purpose of note_feeder.sv is 
-
 // ROM layout 
 // Address breakdown 
 // address: 0 - 4 : Stores the total notes per lane
@@ -13,61 +11,22 @@ import highway_pkg::*;
 // bit 15 -> flag if its a hold note (1), or standard tap note (0)
 // bits 14:0 -> the exact video frame where the note appears (spawn it at the top)
 
-// HOW A HELD NOTE IS ENCODED IN THE CHART
-// ---------------------------------------
-// A hold is TWO entries in notes.hex: the hold itself (bit 15 set) and then the
-// next note in that same lane, which is the RELEASE point. The gap between the
-// two is the length of the hold. Looking at lane 3 of the demo chart:
-//
-//      frame 186  hold      <- strum here, start holding
-//      frame 250  plain     <- let go here. 64 frames long.
-//      frame 442  hold      <- next hold, 192 frames later
-//      frame 506  plain     <- let go
-//
-// So the plain note at 250 is NOT something to hit. It just marks the end.
-//
-// WHAT THIS MODULE WRITES INTO `slots` (this is the whole contract with
-// highway_draw -- it does no hold bookkeeping of its own, it just paints what
-// it finds here)
-//
-//      CELL_NOTE      a note to hit: a tap, OR the head of a hold. Drawn as a
-//                     full-width rectangle either way.
-//      CELL_HOLD      the tail body trailing BEHIND a hold head. Drawn as a
-//                     thin line. The player should be holding the fret while
-//                     these are crossing the hit line.
-//      CELL_HOLD_END  the release marker. Drawn as NOTHING -- it is where the
-//                     tail stops, not a note.
-//      CELL_EMPTY     nothing here.
-//
-// WHICH WAY THE TAIL POINTS
-// -------------------------
-// Notes travel from the far end of the queue (slot N_SLOTS-1, the horizon)
-// toward slot 0 (the hit line). The HEAD arrives first and the tail follows it,
-// so the tail lives in HIGHER slot numbers than the head -- above it on screen.
-// That is why the tail is written by the shift below, one cell per frame, after
-// the head has already been pushed in:
-//
-//      slot:      ... 127     126     125     124  ...
-//      frame T:       HEAD
-//      frame T+1:     tail    HEAD
-//      frame T+2:     tail    tail    HEAD
-//      frame T+3:     END     tail    tail    HEAD      <- release marker lands
 
 module note_feeder #(
     parameter string HEXFILE = "notes.hex",  // Read in these value to ROM 
-    parameter int    ADDR_W  = 11            // 2048 words, raise for longer songs
+    parameter int    ADDR_W  = 11  // 2048 words, raise for longer songs
 )(
     input  logic clk50,
     input  logic rst,
-    input  logic frame_tick,                 // one pulse per video frame
+    input  logic frame_tick,  // one pulse per video frame
 
     output logic [N_LANES-1:0][N_SLOTS-1:0][1:0] slots,
-    output logic [14:0] frame_count,         // frames since reset
-    output logic        song_done,           // 1 when every lane is used up
+    output logic [14:0] frame_count, // frames since reset
+    output logic        song_done,  // 1 when every lane is used up
 
     // Effects (see "EFFECTS READER" below). Nothing acts on these yet.
-    output logic        effect_fire,         // one-clock pulse: an effect is due now
-    output logic [31:0] effect_word          // its whole effects.hex word, valid with effect_fire
+    output logic        effect_fire,// one-clock pulse: an effect is due now
+    output logic [31:0] effect_word // its whole effects.hex word, valid with effect_fire
 );
 
     // number of header words at the top of the hex file
@@ -99,41 +58,27 @@ module note_feeder #(
 
     // The state machine for reading notes in
     typedef enum logic [2:0] {
-        S_HDR_ADDR,     // ask the ROM for header word `hdr_idx`
+        S_HDR_ADDR,   // ask the ROM for header word `hdr_idx`
         S_HDR_WAIT,     // ROM takes one cycle to answer
-        S_HDR_STORE,    // file the answer into note_count / note_start
-        S_WAIT_TICK,    // idle until the next video frame
-        S_NOTE_ADDR,    // ask the ROM for lane `lane`'s next unused note
-        S_NOTE_WAIT,    // ROM takes one cycle to answer
-        S_NOTE_CHECK    // is that note due yet?
+        S_HDR_STORE,   // file the answer into note_count / note_start
+        S_WAIT_TICK,  // idle until the next video frame
+        S_NOTE_ADDR,  // ask the ROM for lane `lane`'s next unused note
+        S_NOTE_WAIT,   // ROM takes one cycle to answer
+        S_NOTE_CHECK  // is that note due yet?
     } state_t;
 
     state_t      state;
     logic [3:0]  hdr_idx;    // 0..9 while reading the header
     logic [2:0]  lane;       // 0..4 while scanning lanes, 5 means "done"
 
-    // One bit per lane: "I have pushed a hold head and have not yet seen the
-    // note that releases it." While this is set, every cell this module shifts
-    // in at the far end becomes tail instead of empty. Five flip-flops is the
-    // entire cost of drawing held notes -- highway_draw needs no state at all.
     logic [N_LANES-1:0] in_hold;
 
-    // ---- EFFECTS READER ------------------------------------------------------
-    // effects.hex layout:
-    //   word 0       how many effects there are (N)
-    //   words 1..N   one effect each, SORTED BY FRAME
-    //                  bits 14:0  the frame it happens on
-    //                  bits 31:15 free for you: which effect, how long, colour...
-    //
-    // effectAddr is the pointer: it always sits on the next effect that has
-    // not fired yet, and effect_rom_data shows that word one clock later.
-    // This runs at the same time as the note state machine, using the ROM's
-    // second read port, so the two never wait for each other.
+    // ---- Effects Reader ------------------
     typedef enum logic [1:0] {
-        FX_HDR,         // read word 0 (the count)
-        FX_IDLE,        // wait for the next video frame
-        FX_WAIT,        // ROM takes one cycle to answer
-        FX_CHECK        // is the effect at effectAddr due?
+        FX_HDR,  // read word 0 (the count)
+        FX_IDLE, // wait for the next video frame
+        FX_WAIT,// ROM takes one cycle to answer
+        FX_CHECK  // is the effect at effectAddr due?
     } fx_state_t;
 
     fx_state_t         fx_state;
@@ -164,7 +109,7 @@ module note_feeder #(
         else begin
             case (state)
             
-            // Reading header stuffs ----------------------------------------------------
+            // Reading header stuffs -----------
             // Request data from ROM
             S_HDR_ADDR: begin
                 // Request data from ROM 
@@ -189,20 +134,14 @@ module note_feeder #(
                     state   <= S_HDR_ADDR;
                 end
             end
-            // ----------------------------------------------------------------------------
+            // --------------------------
 
             // Wait for new frame then update highway
             S_WAIT_TICK: begin
                 if (frame_tick) begin
                     // This makes the animation for the notes moving down
                     for (int L = 0; L < N_LANES; L++) begin
-                        // Drop slot 0 (it just reached the player) and push a
-                        // new cell in at the far end. Normally that cell is
-                        // empty -- but if this lane is in the middle of a hold,
-                        // it is a piece of the tail. One cell per frame is
-                        // exactly what makes the tail stretch out behind the
-                        // head as the head moves down the highway.
-                        //
+                       
                         // If a note is due this frame, S_NOTE_CHECK overwrites
                         // this same cell a few cycles from now, so a real note
                         // always wins over a tail cell.
@@ -240,8 +179,6 @@ module note_feeder #(
             
             // Compare the fetched note's timestamp against the current frame
             S_NOTE_CHECK: begin
-                // "<=" not "==" so a note is never skipped if we somehow
-                // arrive to a frame late.
                 if (rom_data[14:0] <= frame_count) begin
                     // Spawn it at the far end of the highway. rom_data[15] is
                     // the hold flag. Three cases:
@@ -297,9 +234,6 @@ module note_feeder #(
             FX_WAIT: fx_state <= FX_CHECK;
 
             FX_CHECK: begin
-                // "<=" not "==", like the notes, so a late check never skips
-                // an effect. effectAddr <= effect_count stops us running past
-                // the last effect into the empty (all-zero) part of the ROM.
                 if (effectAddr <= effect_count &&
                     effect_rom_data[14:0] <= frame_count) begin
                     effect_fire <= 1'b1;               // TODO: act on this

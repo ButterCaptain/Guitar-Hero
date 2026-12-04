@@ -2,12 +2,10 @@ import highway_pkg::*;
 
 module guitar_top #(
     // Fret polarity. Set to 1 if the frets are wired to active-low buttons
-    // instead of switches. (The strum buttons need no setting: their idle
-    // level is learned at power-up / reset -- see "Player inputs" below.)
+    // instead of switches.
     parameter bit FRET_ACTIVE_LOW  = 1'b0,
     // A strum button must hold a new level this many clocks before it counts
-    // (250_000 = 5 ms at 50 MHz). Swallows switch bounce, which otherwise
-    // shows up as extra strums -- usually on release -- and costs -5 each.
+    // (250_000 = 5 ms at 50 MHz).
     parameter int DEBOUNCE_CYCLES  = 250_000
 ) (
     // Clock 
@@ -55,8 +53,8 @@ module guitar_top #(
     assign rst = ~rst_n;
 
     // ---- Player inputs -----------------------------------------------------
-    // 1. Two flip-flops: the buttons are asynchronous to CLOCK_50, and the
-    //    strum edge detector must never see a metastable value.
+    // Two flip-flops: the buttons are asynchronous to CLOCK_50, and the
+    // strum edge detector must never see a metastable value.
     logic [6:0] in_sync1, in_sync2;
     logic [4:0] fret_s;
     logic       strum_up_s, strum_down_s;
@@ -68,12 +66,6 @@ module guitar_top #(
 
     assign fret_s = in_sync2[4:0];
 
-    // 2. Strum polarity, learned. For the first 255 clocks after power-up and
-    //    after every reset we record each strum pin's level as "not pressed";
-    //    afterwards "pressed" means "different from that". So active-low and
-    //    active-high buttons both work, and a pin that never changes (wrong
-    //    pin, not wired) simply never strums -- it can no longer block the
-    //    other strum button. Don't hold the strum bar while pressing reset.
     logic [7:0] cal_cnt = '0;           // power-up value: calibrate at configuration
     logic [1:0] strum_idle = '0;        // {down, up} level when not pressed
     logic [1:0] strum_sync;             // {down, up}, 1 = pressed
@@ -87,8 +79,8 @@ module guitar_top #(
 
     assign strum_sync = (cal_cnt != '1) ? 2'b00 : (in_sync2[6:5] ^ strum_idle);
 
-    // 3. Debounce: each strum output follows its input only after the input
-    //    has stayed at its new level for DEBOUNCE_CYCLES clocks in a row.
+    // Debounce: each strum output follows its input only after the input
+    // has stayed at its new level for DEBOUNCE_CYCLES clocks in a row.
     logic [1:0] strum_db;
     logic [$clog2(DEBOUNCE_CYCLES+1)-1:0] db_cnt [0:1];
 
@@ -163,14 +155,7 @@ module guitar_top #(
     );
 
     assign VGA_SYNC_N = 1'b1;
-    // ---- Debug LEDs for the strum path (LEDR[9:5]) --------------------------
-    // Read them left to right to find where a strum gets lost:
-    //   LEDR[5]  strum UP   pressed (after polarity learning + debounce)
-    //   LEDR[6]  strum DOWN pressed
-    //   LEDR[7]  flips every time hit_detect judges a strum
-    //   LEDR[8]  lights ~1/4 s when a strum scores a hit (+10)
-    //   LEDR[9]  on while a note is inside the hit window
-    // LEDR[4:0] are the frets, LEDR[17:10] the audio status.
+
     logic dbg_strum_judged, dbg_hit, dbg_note_in_zone;
     logic strum_toggle;
     logic [23:0] hit_led_cnt;   // 12.5 M clocks = 0.25 s

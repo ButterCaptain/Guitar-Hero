@@ -1,33 +1,3 @@
-// ============================================================================
-//  audio_top.sv -- plays a .wav file from the SD card through the DE2-115's
-//  audio chip.
-//
-//      SD card --> sd_file_reader --> wav_parser --> audio_fifo --> i2s_out --> WM8731
-//                  (sd_card/, finds    (header,      (85 ms of      (12 MHz     (LINE OUT
-//                   the file, bytes)    samples)      buffer)        domain)     jack)
-//                        ^                                  |
-//                        +---------- pause when full -------+
-//
-//                                          wm8731_config --I2C--> WM8731 (setup)
-//
-//  STARTUP ORDER
-//  -------------
-//    1. sd_file_reader starts the card, finds the FAT partition and the file.
-//    2. wav_parser reads the header. Once it reaches the audio, it tells
-//       wm8731_config the sample rate and the chip gets set up.
-//    3. Samples pile up in the FIFO. As soon as the chip is set up AND the
-//       FIFO is half full, `playing` goes high and the sound starts.
-//
-//  `playing` is what the top level uses to start the game, so the first note
-//  and the first sample leave at the same moment.
-//
-//  If anything goes wrong (no card, file missing, not a 16-bit 44.1/48 kHz
-//  WAV, or nothing has happened after TIMEOUT_CYCLES), `failed` goes high
-//  instead, so the game can still run, just silently.
-//
-//  The SD card is read in 1-bit SD mode, not SPI. DAT1..DAT3 must sit high or
-//  the card will switch itself into SPI mode; the top level ties them high.
-// ============================================================================
 
 module audio_top #(
     // The file to play, in the card's top folder. Case does not matter.
@@ -44,12 +14,12 @@ module audio_top #(
     input  logic        rst,
     input  logic        clk_aud,        // 12.000 MHz from audio_pll
 
-    // ---- SD card (1-bit SD mode) -------------------------------------------
+    // ---- SD card (1-bit SD mode) --
     output logic        sd_clk,
     inout  wire         sd_cmd,
     input  logic        sd_dat0,
 
-    // ---- WM8731 ----------------------------------------------------------
+    // ---- WM8731 ---
     output logic        aud_xck,
     output logic        aud_bclk,
     output logic        aud_daclrck,
@@ -57,7 +27,7 @@ module audio_top #(
     output logic        i2c_sclk,
     inout  wire         i2c_sdat,
 
-    // ---- status ----------------------------------------------------------
+    // ---- status ----
     output logic        playing,        // sound has started
     output logic        failed,         // gave up; there will be no sound
     output logic [7:0]  status          // for LEDs, see the bottom of this file
@@ -65,9 +35,8 @@ module audio_top #(
 
     localparam int DEPTH = 1 << FIFO_AW;
 
-    // ======================================================================
     //  SD card -> bytes
-    // ======================================================================
+    
     logic       sd_pause, sd_done, file_found;
     logic [1:0] card_type, fs_type;
     logic [3:0] card_stat;
@@ -95,9 +64,8 @@ module audio_top #(
         .outbyte         (byte_data)
     );
 
-    // ======================================================================
     //  bytes -> samples
-    // ======================================================================
+
     logic        s_valid, header_ok, rate_44k, wav_err, data_done;
     logic [31:0] s_data;
 
@@ -114,9 +82,8 @@ module audio_top #(
         .data_done    (data_done)
     );
 
-    // ======================================================================
     //  FIFO
-    // ======================================================================
+
     logic              fifo_rd, fifo_empty, fifo_full;
     logic [31:0]       fifo_q;
     logic [FIFO_AW:0]  fifo_count;
@@ -138,9 +105,8 @@ module audio_top #(
     // one sector may already be on its way when we say stop, so keep 512 free.
     assign sd_pause = (fifo_count > DEPTH - 512);
 
-    // ======================================================================
     //  chip setup
-    // ======================================================================
+
     logic cfg_done, cfg_nack;
 
     wm8731_config #(
@@ -158,9 +124,8 @@ module audio_top #(
         .i2c_sdat (i2c_sdat)
     );
 
-    // ======================================================================
     //  start / give up
-    // ======================================================================
+
     logic [$clog2(TIMEOUT_CYCLES+1)-1:0] timer;
     logic timed_out;
 
@@ -188,11 +153,9 @@ module audio_top #(
     // found the file (or the card / filesystem was not usable).
     assign failed = !playing && (wav_err || timed_out || (sd_done && !header_ok));
 
-    // ======================================================================
     //  FIFO -> i2s_out (50 MHz -> 12 MHz)
-    // ======================================================================
     logic        req_toggle;
-    logic [2:0]  req_sync;        // 2 flops to tame metastability + 1 to find the edge
+    logic [2:0]  req_sync; // 2 flops to tame metastability + 1 to find the edge
     logic        rd_pending;
     logic [31:0] sample_hold;
     logic        underrun;
@@ -234,9 +197,8 @@ module audio_top #(
     assign aud_xck  = clk_aud;
     assign aud_bclk = clk_aud;
 
-    // ======================================================================
     //  status, for LEDs
-    // ======================================================================
+
     //   [0] card answered and was set up       [4] chip setup finished
     //   [1] FAT16 / FAT32 found                [5] chip did not ACK (wiring?)
     //   [2] file found                         [6] buffer ran dry while playing

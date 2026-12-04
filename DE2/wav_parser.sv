@@ -1,64 +1,31 @@
-// ============================================================================
 //  wav_parser.sv -- turns the raw bytes of a .wav file into audio samples.
-//
-//  The SD card reader (sd_card/sd_file_reader.v) hands us the file one byte at
-//  a time, with no idea what is in it. This module understands the WAV format:
-//  it checks the header, pulls out the sample rate / channels / bit depth, and
-//  then turns the audio bytes into one {left, right} pair per sample.
-//
-//  WHAT A WAV FILE LOOKS LIKE
-//  --------------------------
-//  A WAV is a "RIFF" file: a 12-byte header followed by a list of CHUNKS. Every
-//  chunk is a 4-letter name, a 4-byte length, then that many bytes of body.
-//  All numbers are LITTLE ENDIAN (lowest byte first).
-//
-//      "RIFF" <file size> "WAVE"          <- 12-byte file header
-//      "fmt " <16>  <the format, below>   <- tells us how to read the audio
-//      "LIST" <n>   <n bytes>             <- optional junk (song title, ...)
-//      "data" <n>   <n bytes of audio>    <- the samples themselves
-//
-//  The fmt body we care about:
-//      bytes 0-1   format      1 = plain PCM (0xFFFE "extensible" also allowed)
-//      bytes 2-3   channels    1 = mono, 2 = stereo
-//      bytes 4-7   sample rate 44100 or 48000
-//      bytes 14-15 bits        must be 16
-//
-//  Chunks we do not know (LIST, fact, ...) are skipped by counting off their
-//  length. A chunk with an odd length has one padding byte after it.
-//
-//  The audio in a 16-bit stereo file is L_lo L_hi R_lo R_hi L_lo L_hi ...
-//  A mono file is just S_lo S_hi S_lo S_hi ..., and we send each sample to BOTH
-//  speakers.
-//
-//  "44.1 kHz" here really plays at 44.118 kHz -- see wm8731_config.sv. 48 kHz is
-//  exact, so prefer 48 kHz files.
-// ============================================================================
+
 
 module wav_parser (
     input  logic        clk,
     input  logic        rst,
 
-    // ---- bytes from the SD card reader -----------------------------------
-    input  logic        in_valid,      // one pulse per byte
+    // ---- bytes from the SD card reader --
+    input  logic        in_valid, // one pulse per byte
     input  logic [7:0]  in_byte,
 
-    // ---- samples out ----------------------------------------------------
-    output logic        sample_valid,  // one pulse per sample pair
-    output logic [31:0] sample,        // {left[15:0], right[15:0]}, signed
+    // ---- samples out --------
+    output logic        sample_valid,// one pulse per sample pair
+    output logic [31:0] sample,   // {left[15:0], right[15:0]}, signed
 
-    // ---- what we learned from the header --------------------------------
-    output logic        header_ok,     // 1 once we are inside the data chunk
-    output logic        rate_44k,      // 1 = 44.1 kHz, 0 = 48 kHz
-    output logic        err,           // 1 = not a WAV we can play
-    output logic        data_done      // 1 = every audio byte has been seen
+    // ---- what we learned from the header ---
+    output logic        header_ok, // 1 once we are inside the data chunk
+    output logic        rate_44k, // 1 = 44.1 kHz, 0 = 48 kHz
+    output logic        err,  // 1 = not a WAV we can play
+    output logic        data_done // 1 = every audio byte has been seen
 );
 
     typedef enum logic [2:0] {
-        S_RIFF,       // 12-byte "RIFF" <size> "WAVE"
+        S_RIFF, // 12-byte "RIFF" <size> "WAVE"
         S_CHUNK_HDR,  // 8-byte chunk name + length
-        S_FMT,        // inside the fmt chunk
-        S_SKIP,       // inside a chunk we do not care about
-        S_DATA,       // inside the data chunk: audio samples
+        S_FMT,  // inside the fmt chunk
+        S_SKIP, // inside a chunk we do not care about
+        S_DATA, // inside the data chunk: audio samples
         S_DONE,
         S_ERR
     } state_t;
@@ -81,16 +48,15 @@ module wav_parser (
     logic        fmt_seen;
 
     // Sample assembly.
-    logic [1:0]  pos;          // which byte of the sample frame this is
-    logic [7:0]  lo_byte;      // low byte waiting for its high byte
-    logic [15:0] left_s;       // left sample waiting for the right one
+    logic [1:0]  pos;  // which byte of the sample frame this is
+    logic [7:0]  lo_byte; // low byte waiting for its high byte
+    logic [15:0] left_s; // left sample waiting for the right one
 
-    localparam logic [31:0] ID_RIFF = 32'h46464952;   // "RIFF"
-    localparam logic [31:0] ID_WAVE = 32'h45564157;   // "WAVE"
-    localparam logic [31:0] ID_FMT  = 32'h20746d66;   // "fmt "
-    localparam logic [31:0] ID_DATA = 32'h61746164;   // "data"
-
-    logic [31:0] chunk_id;     // name of the chunk whose header we are reading
+    localparam logic [31:0] ID_RIFF = 32'h46464952; // "RIFF"
+    localparam logic [31:0] ID_WAVE = 32'h45564157; // "WAVE"
+    localparam logic [31:0] ID_FMT  = 32'h20746d66; // "fmt "
+    localparam logic [31:0] ID_DATA = 32'h61746164; // "data"
+    logic [31:0] chunk_id; // name of the chunk whose header we are reading
 
     // Is the format we just finished reading one we can play?
     logic fmt_good;
@@ -187,7 +153,7 @@ module wav_parser (
                     end
                 end
 
-                // ---- chunk we do not care about ------------------------
+                // ---- chunk we do not care about --
                 S_SKIP: begin
                     left <= left - 32'd1;
                     if (left == 32'd1) begin
@@ -196,7 +162,7 @@ module wav_parser (
                     end
                 end
 
-                // ---- audio --------------------------------------------
+                // ---- audio -----
                 S_DATA: begin
                     left <= left - 32'd1;
                     if (left == 32'd1) state <= S_DONE;

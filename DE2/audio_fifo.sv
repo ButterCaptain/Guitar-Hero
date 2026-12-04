@@ -1,18 +1,4 @@
-// ============================================================================
 //  audio_fifo.sv -- the buffer between the SD card and the speaker.
-//
-//  The card delivers audio in bursts (a 512-byte sector at a time, with pauses
-//  in between while it looks things up), but the speaker wants exactly one
-//  sample every 1/48000 s. This first-in-first-out queue soaks up the
-//  difference.
-//
-//  One entry = one {left, right} sample pair (32 bits). With AW = 12 that is
-//  4096 entries = 85 ms of 48 kHz audio, in 16 of the FPGA's M9K memory blocks.
-//
-//  Reading: raise `rd_en` for one cycle. The sample shows up on `rd_data` ONE
-//  CYCLE LATER (the memory block has a registered output). Do not read when
-//  `empty`, do not write when `full` -- both are simply ignored if you do.
-// ============================================================================
 
 module audio_fifo #(
     parameter int AW = 12                // 2^AW entries
